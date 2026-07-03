@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
-import { Search as SearchIcon, Filter, Calendar, Folder, SortAsc, Loader2, ChevronLeft, ChevronRight, ChevronDown, X } from "lucide-react";
+import { useSearchParams, useNavigate } from "react-router-dom";
+import { Search as SearchIcon, Filter, Folder, SortAsc, Loader2, ChevronDown, ChevronRight } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -13,12 +13,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DocumentCard } from "@/components/documents/DocumentCard";
-import { searchObjects, fetchFacetValues, fetchFacetConfiguration, FacetCategory, SearchResult, SearchFilterConfig, FacetValue } from "@/api/searchApi";
+import { searchObjects, fetchFacetValues, fetchFacetConfiguration, SearchResult, SearchFilterConfig, FacetValue } from "@/api/searchApi";
 import { fetchCollections, Collection } from "@/api/collectionApi";
 import { siteConfig } from "@/config/siteConfig";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PaginationControls } from "@/components/pagination/PaginationControls";
+import { SecureImage } from "@/components/common/SecureImage";
 
 interface DynamicFacetState {
   config: SearchFilterConfig;
@@ -31,6 +31,7 @@ interface DynamicFacetState {
 
 const Search = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState(searchParams.get("query") || "");
   const [scope, setScope] = useState(searchParams.get("scope") || "");
   const [sort, setSort] = useState(searchParams.get("sort") || siteConfig.defaultSort);
@@ -196,22 +197,39 @@ const Search = () => {
     );
   };
 
-  // Map search results to DocumentCard format
-  const mapResultToDocument = (result: SearchResult) => {
+  const getResultTitle = (result: SearchResult) => {
+    const metadata = result.metadata || {};
+    return (
+      metadata["dc.title"]?.[0]?.value ||
+      metadata["dc.uhid"]?.[0]?.value ||
+      result.name ||
+      "Unknown Title"
+    );
+  };
+
+  const getResultType = (result: SearchResult) => {
+    const metadata = result.metadata || {};
+    return (
+      metadata["dc.type"]?.[0]?.value ||
+      metadata["dc.DocType"]?.[0]?.value ||
+      "ITEM"
+    );
+  };
+
+  const getResultMeta = (result: SearchResult) => {
     const metadata = result.metadata || {};
     return {
-      id: result.uuid,
-      title: result.name || metadata["dc.title"]?.[0]?.value || "Untitled",
-      type: "pdf" as const, // Default, could be derived from bitstream
-      collection: metadata["dc.source"]?.[0]?.value || "",
-      uploadedAt: metadata["dc.date.issued"]?.[0]?.value 
-        ? new Date(metadata["dc.date.issued"][0].value) 
-        : new Date(),
-      size: "",
-      author: metadata["dc.contributor.author"]?.[0]?.value || "Unknown",
-      description: metadata["dc.description.abstract"]?.[0]?.value || metadata["dc.description"]?.[0]?.value || "",
+      author: metadata["dc.contributor.author"]?.[0]?.value || metadata["dc.EmpName"]?.[0]?.value || "Unknown Author",
+      description:
+        metadata["dc.description.abstract"]?.[0]?.value ||
+        metadata["dc.description"]?.[0]?.value ||
+        "No description",
+      date: metadata["dc.date.issued"]?.[0]?.value || metadata["dc.date.created"]?.[0]?.value || "",
+      owner: metadata["dc.ContractOwner"]?.[0]?.value || metadata["dc.VendorName"]?.[0]?.value || "",
     };
   };
+
+  const getThumbnailPath = (result: SearchResult) => `/api/thumbnails/${result.id || result.uuid}`;
 
   return (
     <AppLayout>
@@ -247,13 +265,17 @@ const Search = () => {
                 <Filter className="w-4 h-4 mr-2" />
                 Filters
               </Button>
-              <Button className="bg-primary hover:bg-primary/90" onClick={handleSearch}>
+              <Button
+                size="icon"
+                className="h-12 w-12 bg-primary hover:bg-primary/90"
+                onClick={handleSearch}
+                title="Search"
+              >
                 {loading ? (
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <Loader2 className="w-5 h-5 animate-spin" />
                 ) : (
-                  <SearchIcon className="w-4 h-4 mr-2" />
+                  <SearchIcon className="w-5 h-5" />
                 )}
-                Search
               </Button>
             </div>
           </div>
@@ -429,7 +451,7 @@ const Search = () => {
         <div className="flex gap-6">
           {/* Dynamic Facets Sidebar */}
           {showFilters && (
-            <div className="w-64 flex-shrink-0 space-y-4">
+            <div className="w-64 flex-shrink-0 space-y-4 max-h-[calc(100vh-300px)] overflow-y-auto scrollbar-hide">
               {facetConfigLoading ? (
                 Array.from({ length: 3 }).map((_, i) => (
                   <div key={i} className="bg-card rounded-lg border border-border p-4 space-y-2">
@@ -541,20 +563,82 @@ const Search = () => {
                 <p>No results found. Try adjusting your search or filters.</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 {results.map((result, index) => (
                   <div
                     key={result.uuid}
                     style={{ animationDelay: `${index * 50}ms` }}
-                    className="animate-slide-up flex items-start gap-3"
+                    className="animate-slide-up"
+                    onClick={() => navigate(`/documents/${result.uuid}`)}
                   >
-                    <Checkbox
-                      checked={selectedItems.includes(result.uuid)}
-                      onCheckedChange={() => handleSelectItem(result.uuid)}
-                      className="mt-4"
-                    />
-                    <div className="flex-1">
-                      <DocumentCard document={mapResultToDocument(result)} variant="list" />
+                    <div
+                      className={`group relative overflow-hidden rounded-2xl border bg-card transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl ${
+                        selectedItems.includes(result.uuid)
+                          ? "border-primary ring-2 ring-primary/20"
+                          : "border-border hover:border-primary/40"
+                      }`}
+                    >
+                      <div className="p-4">
+                        <div className="flex flex-wrap items-center gap-2 mb-3">
+                          <Badge className="bg-card/90 text-foreground border-border hover:bg-card/90">
+                            {getResultType(result)}
+                          </Badge>
+                          {getResultMeta(result).date && (
+                            <Badge variant="outline" className="bg-card/90 text-foreground border-border">
+                              {new Date(getResultMeta(result).date).toLocaleDateString()}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="aspect-[4/5] w-full rounded-xl overflow-hidden border border-border bg-background">
+                          <SecureImage
+                            key={result.id || result.uuid}
+                            srcPath={getThumbnailPath(result)}
+                            alt={getResultTitle(result) || "Item thumbnail"}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <h3 className="font-semibold text-foreground line-clamp-2 group-hover:text-primary transition-colors text-sm">
+                          {getResultTitle(result)}
+                        </h3>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {getResultMeta(result).author}
+                        </p>
+                        {getResultMeta(result).owner && (
+                          <p className="text-xs text-muted-foreground mt-1 line-clamp-1">
+                            Owner: {getResultMeta(result).owner}
+                          </p>
+                        )}
+                        <p className="text-xs text-muted-foreground mt-2 line-clamp-2 min-h-[2.5rem]">
+                          {getResultMeta(result).description}
+                        </p>
+
+                        <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
+                          <Button
+                            variant={selectedItems.includes(result.uuid) ? "default" : "outline"}
+                            size="sm"
+                            className="h-8"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSelectItem(result.uuid);
+                            }}
+                          >
+                            {selectedItems.includes(result.uuid) ? "Selected" : "Select"}
+                          </Button>
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/documents/${result.uuid}`);
+                            }}
+                            aria-label="Open document"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ))}

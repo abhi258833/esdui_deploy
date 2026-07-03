@@ -338,6 +338,15 @@ const SearchWithFacets = () => {
   const getThumbnailUrl = (result: SearchResult) => result.thumbnail?.href || null;
   const getMetadataValue = (result: SearchResult, field: string) =>
     result.metadata?.[field]?.[0]?.value || "";
+  
+  const getTitleFromResult = (result: SearchResult) =>
+    result.metadata?.["dc.title"]?.[0]?.value ||
+    result.metadata?.["dc.DocNumber"]?.[0]?.value ||
+    result.metadata?.["dc.assetid"]?.[0]?.value ||
+    result.metadata?.["dc.empid"]?.[0]?.value ||
+    result.metadata?.["dc.ContractOwner"]?.[0]?.value ||
+    result.name ||
+    "Untitled";
 
   const handleResultClick = (result: SearchResult) => navigate(`/documents/${result.uuid}`);
 
@@ -405,7 +414,7 @@ const SearchWithFacets = () => {
             ))}
           </div>
         ) : (
-          <div className="space-y-1 pl-2 max-h-64 overflow-y-auto">
+          <div className="space-y-1 pl-2 max-h-64 overflow-y-auto scrollbar-hide">
             {facet.values.map((value) => {
               const isSelected = selectedFacets[config.name]?.includes(value.label) || false;
               return (
@@ -625,7 +634,7 @@ const SearchWithFacets = () => {
               <>
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                   {results.map((result) => {
-                    const title = result.name || getMetadataValue(result, "dc.title") || "Untitled";
+                    const title = getTitleFromResult(result);
                     const author = getMetadataValue(result, "dc.contributor.author") || "Unknown Author";
                     const dateIssued = getMetadataValue(result, "dc.date.issued");
                     const description =
@@ -747,7 +756,7 @@ const DateRangeFacet = ({
 
       {/* Also show facet values if available (year buckets) */}
       {facet.values.length > 0 && (
-        <div className="space-y-1 max-h-40 overflow-y-auto">
+        <div className="space-y-1 max-h-40 overflow-y-auto scrollbar-hide">
           {facet.values.map((value) => {
             const isSelected = selectedValues.includes(value.label);
             return (

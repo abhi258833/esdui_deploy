@@ -28,6 +28,36 @@ export interface CollectionListResponse {
 }
 
 /**
+ * Fetch exact item count for a collection.
+ * Used as a fallback when archivedItemsCount is unavailable/invalid.
+ */
+export const fetchCollectionItemCount = async (collectionId: string): Promise<number> => {
+  try {
+    // Primary source: discover API scoped to collection (more reliable across DSpace setups)
+    const discoverResponse = await axiosInstance.get(
+      `/api/discover/search/objects?scope=${encodeURIComponent(collectionId)}&dsoType=ITEM&page=0&size=1`
+    );
+
+    const scopedTotal = Number(
+      discoverResponse.data?._embedded?.searchResult?.page?.totalElements ??
+      discoverResponse.data?.page?.totalElements ??
+      0
+    );
+
+    if (!Number.isNaN(scopedTotal) && scopedTotal >= 0) {
+      return scopedTotal;
+    }
+
+    // Fallback source: core collection items endpoint
+    const coreResponse = await axiosInstance.get(`/api/core/collections/${collectionId}/items?page=0&size=1`);
+    return Number(coreResponse.data?.page?.totalElements ?? 0);
+  } catch (error) {
+    console.error("Fetch collection item count error:", error);
+    return 0;
+  }
+};
+
+/**
  * Fetch all collections
  */
 export const fetchCollections = async (
@@ -49,7 +79,10 @@ export const fetchCollections = async (
         handle: col.handle,
         metadata: col.metadata || {},
         type: col.type,
-        archivedItemsCount: col.archivedItemsCount,
+        archivedItemsCount:
+          typeof col.archivedItemsCount === "number" && col.archivedItemsCount >= 0
+            ? col.archivedItemsCount
+            : undefined,
       })),
       page: response.data.page || {
         size,
@@ -223,6 +256,43 @@ export const deleteCollection = async (id: string): Promise<boolean> => {
     console.error("Delete collection error:", error);
     return false;
   }
+};
+
+/**
+ * Group collections by category based on naming convention
+ * If no category match, group by community name instead of "Other"
+ */
+export const groupCollectionsByCategoryWithCommunities = (
+  collections: Collection[],
+  communityMap: Map<string, string> = new Map()
+): Map<string, Collection[]> => {
+  const categoryMap = new Map<string, Collection[]>();
+  const separator = siteConfig.collectionGrouping.separator;
+  
+  collections.forEach((collection) => {
+    const name = collection.name;
+    const parts = name.split(separator);
+    
+    if (parts.length > 1 && siteConfig.collectionGrouping.enabled) {
+      // Use first part as category
+      const category = parts[0].charAt(0).toUpperCase() + parts[0].slice(1).toLowerCase();
+      
+      if (!categoryMap.has(category)) {
+        categoryMap.set(category, []);
+      }
+      categoryMap.get(category)!.push(collection);
+    } else {
+      // Try to get community name from the map, fallback to "Other"
+      const communityName = communityMap.get(collection.id) || "Other";
+      
+      if (!categoryMap.has(communityName)) {
+        categoryMap.set(communityName, []);
+      }
+      categoryMap.get(communityName)!.push(collection);
+    }
+  });
+  
+  return categoryMap;
 };
 
 /**

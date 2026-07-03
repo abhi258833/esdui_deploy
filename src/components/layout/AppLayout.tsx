@@ -34,7 +34,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           collapsed ? "ml-16" : "ml-64"
         )}>
           <AppHeader />
-          <main className="flex-1 overflow-auto p-6">
+          <main className="flex-1 overflow-auto scrollbar-hide p-6">
             {children}
           </main>
         </div>
