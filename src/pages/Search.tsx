@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { Search as SearchIcon, Filter, Folder, SortAsc, Loader2, ChevronDown, ChevronRight } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -29,6 +29,8 @@ interface DynamicFacetState {
   loading: boolean;
 }
 
+const ALL_COLLECTIONS_SCOPE = "all";
+
 const Search = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -49,12 +51,42 @@ const Search = () => {
   const [selectedFilters, setSelectedFilters] = useState<Record<string, string>>({});
   const [showFilters, setShowFilters] = useState(false);
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
+  const previousScopeRef = useRef(scope);
 
-  // Load collections and facet config
+  useEffect(() => {
+    const nextQuery = searchParams.get("query") || "";
+    const nextScope = searchParams.get("scope") || "";
+    const nextSort = searchParams.get("sort") || siteConfig.defaultSort;
+    const nextPage = parseInt(searchParams.get("page") || "0");
+    const nextSize = parseInt(
+      searchParams.get("size") || String(siteConfig.defaultPageSize)
+    );
+
+    setSearchQuery(nextQuery);
+    setScope(nextScope);
+    setSort(nextSort);
+    setPage(Number.isNaN(nextPage) ? 0 : nextPage);
+    setSize(Number.isNaN(nextSize) ? siteConfig.defaultPageSize : nextSize);
+    setSelectedItems([]);
+
+    if (previousScopeRef.current !== nextScope) {
+      previousScopeRef.current = nextScope;
+      setSelectedFilters({});
+    }
+  }, [searchParams]);
+
   useEffect(() => {
     loadCollections();
+  }, []);
+
+  // Reload facet configuration when the collection scope changes.
+  useEffect(() => {
     loadFacetConfig();
   }, [scope]);
+
+  useEffect(() => {
+    performSearch();
+  }, [scope, sort, page, size, selectedFilters]);
 
   const loadCollections = async () => {
     try {
@@ -119,15 +151,27 @@ const Search = () => {
     return labels[name] || name.replace(/([A-Z])/g, " $1").replace(/_/g, " ").trim();
   };
 
-  const performSearch = async () => {
+  const performSearch = async (overrides?: {
+    query?: string;
+    scope?: string;
+    sort?: string;
+    page?: number;
+    size?: number;
+  }) => {
+    const activeQuery = overrides?.query ?? searchQuery;
+    const activeScope = overrides?.scope ?? scope;
+    const activeSort = overrides?.sort ?? sort;
+    const activePage = overrides?.page ?? page;
+    const activeSize = overrides?.size ?? size;
+
     setLoading(true);
     try {
       const searchResult = await searchObjects({
-        query: searchQuery || undefined,
-        page,
-        size,
-        sort,
-        scope: scope || undefined,
+        query: activeQuery || undefined,
+        page: activePage,
+        size: activeSize,
+        sort: activeSort,
+        scope: activeScope || undefined,
         dsoType: "ITEM",
         filters: selectedFilters,
       });
@@ -149,17 +193,38 @@ const Search = () => {
 
   const handleSearch = () => {
     setPage(0);
-    updateSearchParams();
-    performSearch();
+    updateSearchParams({ page: 0 });
+    performSearch({ page: 0 });
   };
 
-  const updateSearchParams = () => {
+  const updateSearchParams = (overrides?: {
+    query?: string;
+    scope?: string;
+    sort?: string;
+    page?: number;
+    size?: number;
+  }) => {
+    const nextQuery = overrides?.query ?? searchQuery;
+    const nextScope = overrides?.scope ?? scope;
+    const nextSort = overrides?.sort ?? sort;
+    const nextPage = overrides?.page ?? page;
+    const nextSize = overrides?.size ?? size;
     const params = new URLSearchParams();
-    if (searchQuery) params.set("query", searchQuery);
-    if (scope) params.set("scope", scope);
-    if (sort !== siteConfig.defaultSort) params.set("sort", sort);
-    if (page > 0) params.set("page", String(page));
+    if (nextQuery) params.set("query", nextQuery);
+    if (nextScope) params.set("scope", nextScope);
+    if (nextSort !== siteConfig.defaultSort) params.set("sort", nextSort);
+    if (nextPage > 0) params.set("page", String(nextPage));
+    if (nextSize !== siteConfig.defaultPageSize)
+      params.set("size", String(nextSize));
     setSearchParams(params);
+  };
+
+  const handleScopeChange = (value: string) => {
+    const nextScope = value === ALL_COLLECTIONS_SCOPE ? "" : value;
+    setScope(nextScope);
+    setPage(0);
+    setSelectedFilters({});
+    updateSearchParams({ scope: nextScope, page: 0 });
   };
 
   const handleFilterChange = (facetName: string, value: string) => {
@@ -340,13 +405,18 @@ const Search = () => {
                 <label className="text-sm font-medium text-foreground mb-2 block">
                   Collection
                 </label>
-                <Select value={scope} onValueChange={(val) => { setScope(val); setPage(0); }}>
+                <Select
+                  value={scope || ALL_COLLECTIONS_SCOPE}
+                  onValueChange={handleScopeChange}
+                >
                   <SelectTrigger>
                     <Folder className="w-4 h-4 mr-2 text-muted-foreground" />
                     <SelectValue placeholder="All Collections" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">All Collections</SelectItem>
+                    <SelectItem value={ALL_COLLECTIONS_SCOPE}>
+                      All Collections
+                    </SelectItem>
                     {collections.map((col) => (
                       <SelectItem key={col.id} value={col.id}>
                         {col.name}
@@ -435,9 +505,14 @@ const Search = () => {
                   className="w-full"
                   onClick={() => {
                     setSelectedFilters({});
+                    setPage(0);
                     setScope("");
                     setSort(siteConfig.defaultSort);
-                    setPage(0);
+                    updateSearchParams({
+                      scope: "",
+                      sort: siteConfig.defaultSort,
+                      page: 0,
+                    });
                   }}
                 >
                   Clear Filters

@@ -43,7 +43,7 @@ import {
   deleteProcess,
   downloadProcessFile,
   fetchProcessOutput,
-  Process as ApiProcess,
+  ProcessFile,
 } from "@/api/processApi";
 
 interface Process {
@@ -55,8 +55,19 @@ interface Process {
   endTime?: string;
   processStatus: string;
   parameters?: { name: string; value: string }[];
-  files?: any[];
+  files?: ProcessFile[];
 }
+
+const extractProcessFiles = (process: any): ProcessFile[] => {
+  const files = process?._embedded?.files;
+  if (!files) return [];
+
+  if (Array.isArray(files)) {
+    return files;
+  }
+
+  return files._embedded?.files || [];
+};
 
 const ProcessMonitoring = () => {
   const { toast } = useToast();
@@ -92,7 +103,7 @@ const ProcessMonitoring = () => {
         endTime: proc.endTime || "",
         processStatus: proc.processStatus || "UNKNOWN",
         parameters: proc.parameters || [],
-        files: proc._embedded?.files?._embedded?.files || [],
+        files: extractProcessFiles(proc),
       }));
 
       setProcesses(processesData);
@@ -121,8 +132,8 @@ const ProcessMonitoring = () => {
           startTime: process.startTime,
           endTime: process.endTime,
           processStatus: process.processStatus,
-          parameters: process.parameters,
-          files: process._embedded?.files?._embedded?.files,
+          parameters: process.parameters || [],
+          files: extractProcessFiles(process),
         });
         setShowDetailsDialog(true);
       }
@@ -300,7 +311,12 @@ const ProcessMonitoring = () => {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() =>
-                                  handleDownloadFile(process.id, "output")
+                                  handleDownloadFile(
+                                    process.id,
+                                    process.files?.[0]?.name ||
+                                      process.files?.[0]?.type ||
+                                      "output"
+                                  )
                                 }
                               >
                                 <Download className="h-4 w-4" />
@@ -395,7 +411,8 @@ const ProcessMonitoring = () => {
                 </div>
               </div>
 
-              {selectedProcess.parameters.length > 0 && (
+              {selectedProcess.parameters &&
+                selectedProcess.parameters.length > 0 && (
                 <div>
                   <div className="text-sm font-medium text-muted-foreground mb-2">
                     Parameters
@@ -427,8 +444,12 @@ const ProcessMonitoring = () => {
                           size="sm"
                           variant="ghost"
                           onClick={() =>
-                            handleDownloadFile(selectedProcess.id, file.type)
+                            handleDownloadFile(
+                              selectedProcess.id,
+                              file.name || file.type || ""
+                            )
                           }
+                          disabled={!file.name && !file.type}
                         >
                           <Download className="h-4 w-4" />
                         </Button>

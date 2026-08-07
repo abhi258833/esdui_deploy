@@ -23,6 +23,11 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSidebarContext } from "./AppLayout";
 import { siteConfig } from "@/config/siteConfig";
@@ -47,8 +52,11 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
 export function AppSidebar() {
   const { collapsed, setCollapsed } = useSidebarContext();
   const [collections, setCollections] = useState<Collection[]>([]);
+  const [collectionsOpen, setCollectionsOpen] = useState(true);
   const location = useLocation();
   const { isAdmin, logout, isAuthenticated } = useAuth();
+  const activeScope = new URLSearchParams(location.search).get("scope");
+  const previousScopeRef = useRef<string | null>(activeScope);
 
   // Scroll indicators state
   const [showTopIndicator, setShowTopIndicator] = useState(false);
@@ -85,13 +93,20 @@ export function AppSidebar() {
   useEffect(() => {
     const timer = setTimeout(handleScroll, 150);
     return () => clearTimeout(timer);
-  }, [collections, collapsed, location]);
+  }, [collections, collectionsOpen, collapsed, location]);
 
   useEffect(() => {
     if (isAuthenticated) {
       loadCollections();
     }
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (activeScope && activeScope !== previousScopeRef.current) {
+      setCollectionsOpen(true);
+    }
+    previousScopeRef.current = activeScope;
+  }, [activeScope]);
 
   const loadCollections = async () => {
     try {
@@ -178,25 +193,49 @@ export function AppSidebar() {
             );
           })}
 
-          {/* Collections Section - Flattened */}
+          {/* Collections Section */}
           {!collapsed && collections.length > 0 && (
-            <div className="pt-4">
-              <div className="px-3 py-2 text-xs font-semibold text-sidebar-foreground/50 uppercase tracking-wider">
-                Collections
-              </div>
-              {collections.map((col) => (
-                <NavLink
-                  key={col.id || col.uuid}
-                  to={`/search?scope=${col.id || col.uuid}`}
-                  className={cn(
-                    "sidebar-item text-sm py-2",
-                    location.search.includes(col.id || col.uuid || "") && "sidebar-item-active"
-                  )}
+            <Collapsible
+              open={collectionsOpen}
+              onOpenChange={setCollectionsOpen}
+              className="pt-4"
+            >
+              <CollapsibleTrigger asChild>
+                <button
+                  type="button"
+                  className="flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2 text-xs font-semibold uppercase tracking-wider text-sidebar-foreground/50 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                  aria-label={
+                    collectionsOpen ? "Collapse collections" : "Expand collections"
+                  }
                 >
-                  <span className="truncate">{col.name}</span>
-                </NavLink>
-              ))}
-            </div>
+                  <span>Collections</span>
+                  <ChevronRight
+                    className={cn(
+                      "h-4 w-4 transition-transform",
+                      collectionsOpen && "rotate-90"
+                    )}
+                  />
+                </button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="mt-1 space-y-1 overflow-hidden">
+                  {collections.map((col) => (
+                    <NavLink
+                      key={col.id || col.uuid}
+                      to={`/search?scope=${col.id || col.uuid}`}
+                      className={cn(
+                        "sidebar-item text-sm py-2",
+                        location.pathname === "/search" &&
+                          activeScope === (col.id || col.uuid) &&
+                          "sidebar-item-active"
+                      )}
+                    >
+                      <span className="truncate">{col.name}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           )}
 
           {/* Admin Section */}

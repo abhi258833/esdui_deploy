@@ -32,6 +32,16 @@ export interface Process {
   };
 }
 
+export interface ProcessFile {
+  name?: string;
+  type?: string;
+  checkSum?: string;
+  _links?: {
+    content?: { href: string };
+    self?: { href: string };
+  };
+}
+
 export interface ProcessListResponse {
   processes: Process[];
   page: {
@@ -148,16 +158,78 @@ export const getShortLivedToken = async (): Promise<string> => {
   }
 };
 
+const extractProcessFiles = (process: Process | null): ProcessFile[] => {
+  const files = process?._embedded?.files;
+  if (!files) return [];
+
+  if (Array.isArray(files)) {
+    return files;
+  }
+
+  return files._embedded?.files || [];
+};
+
+const appendAuthenticationToken = (href: string, token: string): string => {
+  const separator = href.includes("?") ? "&" : "?";
+  return `${href}${separator}authentication-token=${encodeURIComponent(token)}`;
+};
+
+const saveBlob = (blob: Blob, fileName: string): void => {
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.URL.revokeObjectURL(url);
+};
+
 /**
  * Download process file
  */
 export const downloadProcessFile = async (
-  fileUrl: string,
-  fileName: string
+  processIdOrFileUrl: string,
+  fileNameOrType: string
 ): Promise<void> => {
   try {
+    const isDirectFileUrl =
+      processIdOrFileUrl.startsWith("http") ||
+      processIdOrFileUrl.startsWith("/api/") ||
+      processIdOrFileUrl.startsWith("/server/");
+
+    let fileUrl = isDirectFileUrl ? processIdOrFileUrl : "";
+    let fileName = fileNameOrType;
+
+    if (!isDirectFileUrl) {
+      const process = await fetchProcessById(parseInt(processIdOrFileUrl), [
+        "files",
+      ]);
+      const files = extractProcessFiles(process);
+      const file =
+        files.find((f) => f.name === fileNameOrType) ||
+        files.find((f) => f.type === fileNameOrType) ||
+        files[0];
+
+      if (!file) {
+        throw new Error("No downloadable file found for this process");
+      }
+
+      fileName = file.name || fileNameOrType;
+      fileUrl = file._links?.content?.href || file._links?.self?.href || "";
+
+      if (!fileUrl) {
+        const response = await axiosInstance.get(
+          `/api/system/processes/${processIdOrFileUrl}/files/${encodeURIComponent(fileName)}`,
+          { responseType: "blob" }
+        );
+        saveBlob(new Blob([response.data]), fileName);
+        return;
+      }
+    }
+
     const token = await getShortLivedToken();
-    const downloadUrl = `${fileUrl}?authentication-token=${token}`;
+    const downloadUrl = appendAuthenticationToken(fileUrl, token);
 
     const response = await fetch(downloadUrl, {
       headers: {
@@ -166,18 +238,11 @@ export const downloadProcessFile = async (
     });
 
     if (!response.ok) {
-      throw new Error("Download failed");
+      throw new Error(`Download failed with status ${response.status}`);
     }
 
     const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    saveBlob(blob, fileName);
   } catch (error) {
     console.error("Download process file error:", error);
     throw error;
