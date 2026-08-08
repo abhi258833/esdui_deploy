@@ -5,6 +5,7 @@
  */
 
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { Upload, X, Check, AlertCircle, Archive, Loader2, Info } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
@@ -17,31 +18,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Progress } from "@/components/ui/progress";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { fetchCollections, Collection } from "@/api/collectionApi";
-import { uploadBatchImport, fetchProcessById } from "@/api/processApi";
+import { uploadBatchImport } from "@/api/processApi";
 
 interface BatchImportState {
   zipFile: File | null;
   collection: string;
   validateOnly: boolean;
   sendToWorkflow: boolean;
-  status: "idle" | "uploading" | "processing" | "completed" | "error";
-  progress: number;
+  status: "idle" | "uploading" | "started" | "error";
   processId: number | null;
-  itemsProcessed: number;
-  totalItems: number;
-  itemsSucceeded: number;
-  itemsFailed: number;
   error?: string;
 }
 
 const Import = () => {
   const [collections, setCollections] = useState<Collection[]>([]);
   const { toast } = useToast();
+  const navigate = useNavigate();
 
   // Batch import state
   const [batchState, setBatchState] = useState<BatchImportState>({
@@ -50,80 +46,12 @@ const Import = () => {
     validateOnly: false,
     sendToWorkflow: false,
     status: "idle",
-    progress: 0,
     processId: null,
-    itemsProcessed: 0,
-    totalItems: 0,
-    itemsSucceeded: 0,
-    itemsFailed: 0,
   });
 
   useEffect(() => {
     loadCollections();
   }, []);
-
-  // Poll for batch import progress
-  useEffect(() => {
-    let interval: NodeJS.Timeout;
-    
-    if (batchState.processId && batchState.status === "processing") {
-      interval = setInterval(async () => {
-        const process = await fetchProcessById(batchState.processId!);
-        if (process) {
-          const itemsProcessed = parseInt(
-            process.parameters?.find(p => p.name === "itemsProcessed")?.value || "0"
-          );
-          const totalItems = parseInt(
-            process.parameters?.find(p => p.name === "itemsTotal")?.value || "0"
-          );
-          const itemsSucceeded = parseInt(
-            process.parameters?.find(p => p.name === "itemsSucceeded")?.value || "0"
-          );
-          const itemsFailed = parseInt(
-            process.parameters?.find(p => p.name === "itemsFailed")?.value || "0"
-          );
-
-          const progress = totalItems > 0 ? (itemsProcessed / totalItems) * 100 : 0;
-
-          setBatchState(prev => ({
-            ...prev,
-            progress,
-            itemsProcessed,
-            totalItems,
-            itemsSucceeded,
-            itemsFailed,
-          }));
-
-          if (process.processStatus === "COMPLETED") {
-            setBatchState(prev => ({
-              ...prev,
-              status: "completed",
-              progress: 100,
-            }));
-            toast({
-              title: "Batch Import Complete",
-              description: `Successfully imported ${itemsSucceeded} items. ${itemsFailed} failed.`,
-            });
-          } else if (process.processStatus === "FAILED") {
-            setBatchState(prev => ({
-              ...prev,
-              status: "error",
-              error: "Import process failed",
-            }));
-            toast({
-              title: "Import Failed",
-              description: "The batch import process encountered an error",
-              variant: "destructive",
-            });
-          }
-        }
-      }, 2000);
-    }
-
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [batchState.processId, batchState.status]);
 
   const loadCollections = async () => {
     try {
@@ -151,7 +79,7 @@ const Import = () => {
       return;
     }
 
-    setBatchState(prev => ({ ...prev, status: "uploading", progress: 0 }));
+    setBatchState(prev => ({ ...prev, status: "uploading" }));
 
     try {
       const process = await uploadBatchImport(
@@ -165,16 +93,15 @@ const Import = () => {
       
       setBatchState(prev => ({
         ...prev,
-        status: "processing",
+        status: "started",
         processId: process.processId,
-        progress: 10,
       }));
 
-      let description = "Batch import process has been initiated";
+      let description = `Process #${process.processId} started in background. You can track progress on the Processes page.`;
       if (batchState.validateOnly) {
-        description = "Validation started! Check processes page for results.";
+        description = `Validation process #${process.processId} started! Check Processes page for results.`;
       } else if (batchState.sendToWorkflow) {
-        description = "Items will be sent to workflow queue for review.";
+        description = `Process #${process.processId} started. Items will be sent to workflow queue for review.`;
       }
 
       toast({
@@ -203,12 +130,7 @@ const Import = () => {
       validateOnly: false,
       sendToWorkflow: false,
       status: "idle",
-      progress: 0,
       processId: null,
-      itemsProcessed: 0,
-      totalItems: 0,
-      itemsSucceeded: 0,
-      itemsFailed: 0,
     });
   };
 
@@ -375,60 +297,38 @@ const Import = () => {
             </div>
           )}
 
-          {/* Processing State */}
-          {(batchState.status === "uploading" || batchState.status === "processing") && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-4">
-                <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                <div className="flex-1">
-                  <p className="font-medium">
-                    {batchState.status === "uploading" ? "Uploading files..." : "Processing import..."}
-                  </p>
-                  {batchState.totalItems > 0 && (
-                    <p className="text-sm text-muted-foreground">
-                      {batchState.itemsProcessed} / {batchState.totalItems} items processed
-                    </p>
-                  )}
-                </div>
+          {/* Uploading State (Spinner Loader) */}
+          {batchState.status === "uploading" && (
+            <div className="flex flex-col items-center justify-center py-12 space-y-4">
+              <Loader2 className="w-10 h-10 animate-spin text-primary" />
+              <div className="text-center">
+                <p className="text-base font-semibold text-foreground">Uploading ZIP file...</p>
+                <p className="text-sm text-muted-foreground mt-1">Please wait while your archive is being uploaded to the server.</p>
               </div>
-              <Progress value={batchState.progress} className="h-2" />
-              <p className="text-sm text-muted-foreground text-center">
-                {Math.round(batchState.progress)}% complete
-              </p>
             </div>
           )}
 
-          {/* Completed State */}
-          {batchState.status === "completed" && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-4 text-green-600">
-                <Check className="w-8 h-8" />
+          {/* Started State */}
+          {batchState.status === "started" && (
+            <div className="space-y-6">
+              <div className="flex items-center gap-4 text-green-600 bg-green-50 dark:bg-green-950/20 p-5 rounded-lg border border-green-200 dark:border-green-800">
+                <Check className="w-8 h-8 flex-shrink-0" />
                 <div>
-                  <p className="font-semibold text-lg">Import Complete!</p>
-                  <p className="text-sm text-muted-foreground">
-                    Successfully imported {batchState.itemsSucceeded} items
+                  <p className="font-semibold text-lg">Batch Import Initiated!</p>
+                  <p className="text-sm text-muted-foreground mt-0.5">
+                    Process #{batchState.processId} has started executing in the background. You can track item processing progress and logs anytime on the Processes page.
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
-                <div className="bg-muted/50 rounded-lg p-4 text-center">
-                  <p className="text-2xl font-bold">{batchState.totalItems}</p>
-                  <p className="text-sm text-muted-foreground">Total Items</p>
-                </div>
-                <div className="bg-green-50 rounded-lg p-4 text-center">
-                  <p className="text-2xl font-bold text-green-600">{batchState.itemsSucceeded}</p>
-                  <p className="text-sm text-muted-foreground">Succeeded</p>
-                </div>
-                <div className="bg-red-50 rounded-lg p-4 text-center">
-                  <p className="text-2xl font-bold text-red-600">{batchState.itemsFailed}</p>
-                  <p className="text-sm text-muted-foreground">Failed</p>
-                </div>
+              <div className="flex gap-3 pt-2">
+                <Button onClick={() => navigate("/processes")} className="bg-primary hover:bg-primary/90">
+                  Track in Processes Page
+                </Button>
+                <Button variant="outline" onClick={resetBatchImport}>
+                  Upload Another ZIP
+                </Button>
               </div>
-
-              <Button onClick={resetBatchImport}>
-                Start New Import
-              </Button>
             </div>
           )}
 

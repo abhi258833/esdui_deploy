@@ -289,6 +289,7 @@ export const uploadBatchImport = async (
   options?: {
     validate?: boolean;
     workflow?: boolean;
+    onUploadProgress?: (progressPercent: number) => void;
   }
 ): Promise<Process> => {
   try {
@@ -320,6 +321,12 @@ export const uploadBatchImport = async (
       {
         headers: {
           "Content-Type": "multipart/form-data",
+        },
+        onUploadProgress: (progressEvent) => {
+          if (progressEvent.total) {
+            const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            options?.onUploadProgress?.(percentCompleted);
+          }
         },
       }
     );

@@ -123,6 +123,14 @@ export function AppSidebar() {
     await logout();
   };
 
+  const handleMouseEnter = () => {
+    setCollapsed(false);
+  };
+
+  const handleMouseLeave = () => {
+    setCollapsed(true);
+  };
+
   const mainNavigation = siteConfig.navigation.main.map((item) => ({
     ...item,
     Icon: iconMap[item.icon] || FileText,
@@ -140,6 +148,8 @@ export function AppSidebar() {
 
   return (
     <aside
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       className={cn(
         "flex flex-col bg-sidebar border-r border-sidebar-border transition-all duration-300 ease-in-out fixed left-0 top-0 h-screen z-40",
         collapsed ? "w-16" : "w-64"
@@ -156,9 +166,13 @@ export function AppSidebar() {
           </div>
         )}
         {collapsed && (
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center mx-auto">
+          <button
+            onClick={() => setCollapsed(false)}
+            title="Expand sidebar"
+            className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center mx-auto hover:opacity-90 transition-opacity cursor-pointer"
+          >
             <Library className="w-5 h-5 text-primary-foreground" />
-          </div>
+          </button>
         )}
       </div>
 
@@ -182,6 +196,7 @@ export function AppSidebar() {
               <NavLink
                 key={item.name}
                 to={item.href}
+                title={collapsed ? item.name : undefined}
                 className={cn(
                   "sidebar-item",
                   isActive && "sidebar-item-active"
@@ -250,6 +265,7 @@ export function AppSidebar() {
                   <NavLink
                     key={item.name}
                     to={item.href}
+                    title={collapsed ? item.name : undefined}
                     className={cn(
                       "sidebar-item",
                       isActive && "sidebar-item-active"
@@ -279,6 +295,7 @@ export function AppSidebar() {
             <NavLink
               key={item.name}
               to={item.href}
+              title={collapsed ? item.name : undefined}
               className={cn(
                 "sidebar-item",
                 isActive && "sidebar-item-active"
@@ -293,6 +310,7 @@ export function AppSidebar() {
         {/* Logout Button */}
         <button
           onClick={handleLogout}
+          title={collapsed ? "Logout" : undefined}
           className="sidebar-item w-full text-destructive/80 hover:text-destructive hover:bg-destructive/10"
         >
           <LogOut className="w-5 h-5 flex-shrink-0" />

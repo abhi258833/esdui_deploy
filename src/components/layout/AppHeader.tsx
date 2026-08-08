@@ -1,4 +1,4 @@
-import { Bell, Search, User, Plus } from "lucide-react";
+import { Bell, Search, User, Plus, PanelLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -11,10 +11,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { useSidebarContext } from "./AppLayout";
 
 export function AppHeader() {
   const navigate = useNavigate();
   const { logout, isAdmin } = useAuth();
+  const { collapsed, setCollapsed } = useSidebarContext();
 
   const handleLogout = async () => {
     await logout();
@@ -23,9 +25,18 @@ export function AppHeader() {
 
   return (
     <header className="h-16 border-b border-border bg-card/50 backdrop-blur-sm px-6 flex items-center justify-between gap-4 flex-shrink-0">
-      {/* Search Bar */}
-      <div className="flex-1 max-w-xl">
-        <div className="relative">
+      {/* Search Bar & Sidebar Toggle */}
+      <div className="flex items-center gap-3 flex-1 max-w-xl">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setCollapsed(!collapsed)}
+          className="text-muted-foreground hover:text-foreground flex-shrink-0"
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          <PanelLeft className="w-5 h-5" />
+        </Button>
+        <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             type="text"

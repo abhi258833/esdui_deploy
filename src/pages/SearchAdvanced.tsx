@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import {
   Search as SearchIcon,
@@ -142,42 +142,7 @@ const SearchAdvanced = () => {
     return null;
   };
 
-  useEffect(() => {
-    loadCollections();
-    // Initial search on page load
-    handleSearch(filters, page, size, true, getSortParam());
-  }, []);
-
-  useEffect(() => {
-    // Parse filters from URL
-    const urlFilters: Record<string, any> = {};
-    searchParams.forEach((value, key) => {
-      if (!["query", "page", "size", "sort", "scope"].includes(key)) {
-        // Handle different filter types
-        const section = filterSections.find((s) => s.id === key);
-        if (section) {
-          if (section.filterType === "checkbox") {
-            urlFilters[key] = value.split(",");
-          } else if (section.filterType === "range") {
-            urlFilters[key] = [value];
-          } else if (section.filterType === "boolean") {
-            urlFilters[key] = value === "true";
-          }
-        }
-      }
-    });
-    setFilters(urlFilters);
-  }, [searchParams]);
-
-  useEffect(() => {
-    // Reset facet state when collection changes
-    setFacets({});
-    setFacetPages({});
-    setExpandedFacets([]);
-    setFilters({});
-    setPage(1);
-    handleSearch({}, 1, size, true, getSortParam());
-  }, [scope, size]);
+  const prevParamsRef = useRef<string | null>(null);
 
   const loadCollections = async () => {
     try {
@@ -188,8 +153,9 @@ const SearchAdvanced = () => {
     }
   };
 
-  const getSortParam = (): string => {
-    switch (sortOption) {
+  const getSortParam = (opt?: string): string => {
+    const option = opt || sortOption;
+    switch (option) {
       case "title_asc":
         return "dc.title,ASC";
       case "title_desc":
@@ -204,12 +170,49 @@ const SearchAdvanced = () => {
     }
   };
 
+  const updateUrl = (overrides: {
+    query?: string;
+    scope?: string;
+    page?: number;
+    size?: number;
+    sort?: string;
+    filters?: Record<string, any>;
+  }) => {
+    const params = new URLSearchParams();
+    const newQuery = overrides.query !== undefined ? overrides.query : searchQuery;
+    const newScope = overrides.scope !== undefined ? overrides.scope : scope;
+    const newPage = overrides.page !== undefined ? overrides.page : page;
+    const newSize = overrides.size !== undefined ? overrides.size : size;
+    const newSort = overrides.sort !== undefined ? overrides.sort : sortOption;
+    const newFilters = overrides.filters !== undefined ? overrides.filters : filters;
+
+    if (newQuery) params.set("query", newQuery);
+    if (newScope) params.set("scope", newScope);
+    if (newPage > 1) params.set("page", newPage.toString());
+    if (newSize !== 20) params.set("size", newSize.toString());
+    if (newSort !== "relevant") params.set("sort", newSort);
+
+    Object.entries(newFilters).forEach(([key, value]) => {
+      if (Array.isArray(value) && value.length > 0) {
+        params.set(key, value.join(","));
+      } else if (typeof value === "boolean" && value) {
+        params.set(key, "true");
+      } else if (value && typeof value === "string") {
+        params.set(key, value);
+      }
+    });
+
+    setSearchParams(params);
+  };
+
   const handleSearch = async (
     currentFilters: Record<string, any>,
     currentPage: number,
     currentSize: number,
     updateFilters: boolean,
-    sort: string
+    sort: string,
+    overrideScope?: string,
+    overrideQuery?: string
   ) => {
     setLoading(true);
     const startTime = performance.now();
@@ -243,12 +246,15 @@ const SearchAdvanced = () => {
         }
       });
 
+      const activeScope = overrideScope !== undefined ? overrideScope : scope;
+      const activeQuery = overrideQuery !== undefined ? overrideQuery : searchQuery;
+
       const params: SearchParams = {
-        query: searchQuery || undefined,
+        query: activeQuery || undefined,
         page: currentPage - 1,
         size: currentSize,
         sort: sort,
-        scope: scope || undefined,
+        scope: activeScope || undefined,
         dsoType: "ITEM",
         filters: apiFilters,
       };
@@ -292,9 +298,6 @@ const SearchAdvanced = () => {
       const endTime = performance.now();
       const timeInSeconds = ((endTime - startTime) / 1000).toFixed(2);
       setLoadingTime(timeInSeconds);
-
-      // Update URL
-      updateUrlWithSearchParams(currentFilters, currentPage, currentSize);
     } catch (error) {
       console.error("Search error:", error);
       toast({
@@ -306,6 +309,58 @@ const SearchAdvanced = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadCollections();
+  }, []);
+
+  useEffect(() => {
+    const currentParamsStr = searchParams.toString();
+    if (prevParamsRef.current === currentParamsStr) {
+      return;
+    }
+    prevParamsRef.current = currentParamsStr;
+
+    const urlScope = searchParams.get("scope") || "";
+    const urlQuery = searchParams.get("query") || "";
+    const urlPage = parseInt(searchParams.get("page") || "1");
+    const urlSize = parseInt(searchParams.get("size") || "20");
+    const urlSort = searchParams.get("sort") || "relevant";
+
+    const urlFilters: Record<string, any> = {};
+    searchParams.forEach((value, key) => {
+      if (!["query", "page", "size", "sort", "scope"].includes(key)) {
+        const section = filterSections.find((s) => s.id === key);
+        if (section) {
+          if (section.filterType === "checkbox") {
+            urlFilters[key] = value.split(",");
+          } else if (section.filterType === "range") {
+            urlFilters[key] = [value];
+          } else if (section.filterType === "boolean") {
+            urlFilters[key] = value === "true";
+          }
+        }
+      }
+    });
+
+    setScope(urlScope);
+    setSearchQuery(urlQuery);
+    setInputValue(urlQuery);
+    setPage(urlPage);
+    setSize(urlSize);
+    setSortOption(urlSort);
+    setFilters(urlFilters);
+
+    handleSearch(
+      urlFilters,
+      urlPage,
+      urlSize,
+      true,
+      getSortParam(urlSort),
+      urlScope,
+      urlQuery
+    );
+  }, [searchParams]);
 
 
 
@@ -810,9 +865,7 @@ const SearchAdvanced = () => {
                   onChange={(e) => setInputValue(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
-                      setSearchQuery(inputValue);
-                      setPage(1);
-                      handleSearch(filters, 1, size, true, getSortParam());
+                      updateUrl({ query: inputValue, page: 1 });
                     }
                   }}
                   className="pl-12 h-12 text-base bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition relative z-10"
@@ -821,9 +874,7 @@ const SearchAdvanced = () => {
               <Button
                 size="lg"
                 onClick={() => {
-                  setSearchQuery(inputValue);
-                  setPage(1);
-                  handleSearch(filters, 1, size, true, getSortParam());
+                  updateUrl({ query: inputValue, page: 1 });
                 }}
                 disabled={loading}
                 className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white shadow-lg hover:shadow-xl transition px-8"
@@ -849,7 +900,7 @@ const SearchAdvanced = () => {
                   <Users className="w-4 h-4" />
                   Collection
                 </label>
-                <Select value={scope || "all"} onValueChange={(val) => setScope(val === "all" ? "" : val)}>
+                <Select value={scope || "all"} onValueChange={(val) => updateUrl({ scope: val === "all" ? "" : val, page: 1 })}>
                   <SelectTrigger className="border-slate-200 dark:border-slate-700 h-11 bg-white dark:bg-slate-800">
                     <SelectValue placeholder="All Collections" />
                   </SelectTrigger>
@@ -868,10 +919,7 @@ const SearchAdvanced = () => {
                   <Sparkles className="w-4 h-4" />
                   Sort By
                 </label>
-                <Select value={sortOption} onValueChange={(val) => {
-                  setSortOption(val);
-                  handleSearch(filters, page, size, false, getSortParam());
-                }}>
+                <Select value={sortOption} onValueChange={(val) => updateUrl({ sort: val })}>
                   <SelectTrigger className="border-slate-200 dark:border-slate-700 h-11 bg-white dark:bg-slate-800">
                     <SelectValue />
                   </SelectTrigger>
@@ -949,11 +997,7 @@ const SearchAdvanced = () => {
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <Select value={String(size)} onValueChange={(val) => {
-                      setSize(parseInt(val));
-                      setPage(1);
-                      handleSearch(filters, 1, parseInt(val), false, getSortParam());
-                    }}>
+                    <Select value={String(size)} onValueChange={(val) => updateUrl({ size: parseInt(val), page: 1 })}>
                       <SelectTrigger className="w-32 bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600">
                         <SelectValue />
                       </SelectTrigger>
@@ -1040,10 +1084,7 @@ const SearchAdvanced = () => {
                   </p>
                   {scope && (
                     <Button 
-                      onClick={() => {
-                        setScope("");
-                        setFilters({});
-                      }}
+                      onClick={() => updateUrl({ scope: "", filters: {}, page: 1 })}
                       className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white shadow-lg"
                     >
                       <SearchIcon className="w-4 h-4 mr-2" />
@@ -1063,15 +1104,10 @@ const SearchAdvanced = () => {
                   totalElements={totalData}
                   pageSize={size}
                   onPageChange={(newPage) => {
-                    setPage(newPage);
-                    handleSearch(filters, newPage, size, false, getSortParam());
+                    updateUrl({ page: newPage });
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
-                  onPageSizeChange={(newSize) => {
-                    setSize(newSize);
-                    setPage(1);
-                    handleSearch(filters, 1, newSize, false, getSortParam());
-                  }}
+                  onPageSizeChange={(newSize) => updateUrl({ size: newSize, page: 1 })}
                   loading={loading}
                 />
               </>

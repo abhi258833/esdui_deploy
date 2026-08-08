@@ -23,7 +23,7 @@ export const useSidebarContext = () => {
 };
 
 export function AppLayout({ children }: AppLayoutProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
 
   return (
     <SidebarContext.Provider value={{ collapsed, setCollapsed }}>
