@@ -200,10 +200,12 @@ const PDFViewerPage = () => {
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  if (id) {
+                  if (window.history.length > 1 && window.history.state?.idx > 0) {
+                    navigate(-1);
+                  } else if (id) {
                     navigate(`/documents/${id}`);
                   } else {
-                    navigate(-1);
+                    navigate("/search");
                   }
                 }}
               >

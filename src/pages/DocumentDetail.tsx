@@ -191,7 +191,17 @@ const DocumentDetail = () => {
       <div className="space-y-6">
         {/* Back Button & Actions */}
         <div className="flex items-center justify-between">
-          <Button variant="ghost" onClick={() => navigate(-1)} className="gap-2">
+          <Button 
+            variant="ghost" 
+            onClick={() => {
+              if (window.history.length > 1 && window.history.state?.idx > 0) {
+                navigate(-1);
+              } else {
+                navigate("/search");
+              }
+            }} 
+            className="gap-2"
+          >
             <ArrowLeft className="w-4 h-4" />
             Back
           </Button>
