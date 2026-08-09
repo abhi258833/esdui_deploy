@@ -32,6 +32,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import {
   Activity,
@@ -101,7 +107,7 @@ const ProcessMonitoring = () => {
       const status = activeTab.toUpperCase() as "SCHEDULED" | "RUNNING" | "COMPLETED" | "FAILED";
       const response = await fetchProcessesByStatus(status, page, 20);
 
-      const processesData = response.processes.map((proc: any) => ({
+      const processesData = (response?.processes || []).map((proc: any) => ({
         id: proc.processId?.toString() || proc.id,
         processId: proc.processId,
         scriptName: proc.scriptName || "Unknown",
@@ -114,9 +120,11 @@ const ProcessMonitoring = () => {
       }));
 
       setProcesses(processesData);
-      setTotalPages(response.page.totalPages);
+      setTotalPages(response?.page?.totalPages || 0);
     } catch (error) {
       console.error("Load processes error:", error);
+      setProcesses([]);
+      setTotalPages(0);
       toast({
         title: "Error",
         description: "Failed to load processes",

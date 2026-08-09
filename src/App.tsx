@@ -185,7 +185,7 @@ const App = () => (
             <Route
               path="/processes"
               element={
-                <ProtectedRoute adminOnly>
+                <ProtectedRoute>
                   <ProcessMonitoring />
                 </ProtectedRoute>
               }
