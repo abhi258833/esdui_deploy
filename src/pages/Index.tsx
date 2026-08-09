@@ -35,6 +35,7 @@ import {
   Collection,
 } from "@/api/collectionApi";
 import { fetchCommunities, fetchCommunityCollections } from "@/api/communityApi";
+import { searchObjects } from "@/api/searchApi";
 import { searchRepository } from "@/api/discoveryApi";
 import { getSystemStatus, getCurrentUserInfo } from "@/api/healthApi";
 
@@ -73,7 +74,7 @@ const Index = () => {
       ] = await Promise.all([
         fetchCollections(0, 100).catch(() => ({ collections: [], page: { totalElements: 0, totalPages: 0, size: 100, number: 0 } })),
         fetchCommunities(0, 100).catch(() => ({ communities: [] })),
-        searchRepository({ size: 1 }).catch(() => ({ _embedded: { searchResult: { page: { totalElements: 0 } } } })),
+        searchObjects({ dsoType: "ITEM", size: 1 }).catch(() => ({ results: [], page: { totalElements: 0, totalPages: 0, size: 1, number: 0 } })),
         getSystemStatus().catch(() => ({ overall: "UNKNOWN" as const, components: [] })),
       ]);
 
@@ -120,7 +121,7 @@ const Index = () => {
       // Expand all categories by default
       setExpandedCategories(Array.from(grouped.keys()));
 
-      const totalItems = itemsResponse._embedded?.searchResult?.page?.totalElements || 0;
+      const totalItems = itemsResponse?.page?.totalElements || 0;
 
       setStats({
         totalItems,

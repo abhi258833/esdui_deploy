@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Folder, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fetchCollections } from "@/api/collectionApi";
+import { fetchCollections, fetchCollectionItemCount } from "@/api/collectionApi";
+import { searchObjects } from "@/api/searchApi";
 import { Skeleton } from "@/components/ui/skeleton";
 
 interface Collection {
@@ -31,17 +32,27 @@ export function CollectionOverview() {
   const loadCollections = async () => {
     try {
       setLoading(true);
-      const response = await fetchCollections(0, 5);
+      const [response, totalDocsResponse] = await Promise.all([
+        fetchCollections(0, 5),
+        searchObjects({ dsoType: "ITEM", size: 1 }).catch(() => null),
+      ]);
       
-      const collectionsData = response.collections.map((col, index) => ({
-        uuid: col.uuid,
-        name: col.name,
-        itemCount: 0, // DSpace collections don't return item count directly
-        color: colors[index % colors.length],
-      }));
+      const collectionsData = await Promise.all(
+        response.collections.map(async (col, index) => {
+          const count = await fetchCollectionItemCount(col.id || col.uuid).catch(() => 0);
+          return {
+            uuid: col.uuid || col.id,
+            name: col.name,
+            itemCount: count || col.archivedItemsCount || 0,
+            color: colors[index % colors.length],
+          };
+        })
+      );
       
       setCollections(collectionsData);
-      setTotalDocs(response.page.totalElements);
+      if (totalDocsResponse?.page?.totalElements !== undefined) {
+        setTotalDocs(totalDocsResponse.page.totalElements);
+      }
     } catch (error) {
       console.error("Load collections error:", error);
     } finally {
