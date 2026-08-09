@@ -22,8 +22,16 @@ export const useSidebarContext = () => {
   return context;
 };
 
+// Persist collapsed state globally across page navigations (remounts of AppLayout)
+let globalCollapsedState = true;
+
 export function AppLayout({ children }: AppLayoutProps) {
-  const [collapsed, setCollapsed] = useState(true);
+  const [collapsed, setCollapsedState] = useState(globalCollapsedState);
+
+  const setCollapsed = (val: boolean) => {
+    globalCollapsedState = val;
+    setCollapsedState(val);
+  };
 
   return (
     <SidebarContext.Provider value={{ collapsed, setCollapsed }}>

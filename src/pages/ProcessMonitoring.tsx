@@ -23,11 +23,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import {
   Activity,
@@ -36,6 +40,7 @@ import {
   Eye,
   RefreshCw,
   FileText,
+  Loader2,
 } from "lucide-react";
 import {
   fetchProcessesByStatus,
@@ -81,6 +86,8 @@ const ProcessMonitoring = () => {
   const [showOutputDialog, setShowOutputDialog] = useState(false);
   const [selectedProcess, setSelectedProcess] = useState<Process | null>(null);
   const [processOutput, setProcessOutput] = useState("");
+  const [deleteProcessId, setDeleteProcessId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     loadProcesses();
@@ -179,13 +186,20 @@ const ProcessMonitoring = () => {
     }
   };
 
-  const handleDeleteProcess = async (processId: string) => {
+  const handleDeleteProcess = (processId: string) => {
+    setDeleteProcessId(processId);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteProcessId) return;
+    setIsDeleting(true);
     try {
-      await deleteProcess(parseInt(processId));
+      await deleteProcess(parseInt(deleteProcessId));
       toast({
         title: "Success",
-        description: "Process deleted",
+        description: `Process #${deleteProcessId} deleted successfully.`,
       });
+      setDeleteProcessId(null);
       loadProcesses();
     } catch (error) {
       console.error("Delete process error:", error);
@@ -194,6 +208,8 @@ const ProcessMonitoring = () => {
         description: "Failed to delete process",
         variant: "destructive",
       });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -479,6 +495,59 @@ const ProcessMonitoring = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation Popup */}
+      <AlertDialog
+        open={!!deleteProcessId}
+        onOpenChange={(open) => {
+          if (!isDeleting && !open) setDeleteProcessId(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+              <Trash2 className="h-5 w-5" />
+              Delete Process #{deleteProcessId}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this process? This action cannot be undone and will permanently remove the process logs and output.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleConfirmDelete();
+              }}
+              disabled={isDeleting}
+              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground font-medium"
+            >
+              {isDeleting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                "Delete Process"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Global Deleting Loader Overlay */}
+      {isDeleting && (
+        <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="flex flex-col items-center p-6 bg-card border border-border rounded-xl shadow-2xl space-y-4">
+            <Loader2 className="h-10 w-10 animate-spin text-primary" />
+            <div className="text-center">
+              <p className="text-base font-semibold text-foreground">Deleting Process #{deleteProcessId}...</p>
+              <p className="text-xs text-muted-foreground mt-1">Please wait while the process is removed.</p>
+            </div>
+          </div>
+        </div>
+      )}
     </AppLayout>
   );
 };

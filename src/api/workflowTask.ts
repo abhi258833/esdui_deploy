@@ -1,11 +1,5 @@
 import { siteConfig } from "../config/siteConfig";
-import axios from "axios";
-import { fetchCsrfToken } from "./csrfApi";
-
-const authToken = localStorage.getItem("authToken") || "";
-
-// NOTE: CSRF token is fetched dynamically before each POST request
-// Do NOT cache it at module level as it can expire
+import axiosInstance from "./axiosInstance";
 
 /**
  * Interface for workflow search parameters
@@ -33,12 +27,10 @@ export const getWorkflowObjects = async (params: WorkflowSearchParams = {}) => {
   if (params.query) queryParams.append('query', params.query);
   
   // Add filter params (those starting with 'f.')
-  // Handle both single values and arrays
   Object.keys(params).forEach(key => {
     if (key.startsWith('f.')) {
       const value = params[key];
       if (Array.isArray(value)) {
-        // For arrays, append each value separately
         value.forEach(v => {
           queryParams.append(key, v.toString());
         });
@@ -51,22 +43,16 @@ export const getWorkflowObjects = async (params: WorkflowSearchParams = {}) => {
   queryParams.append('embed', 'thumbnail');
   queryParams.append('embed', 'item/thumbnail');
 
-  const fullUrl = `${siteConfig.apiEndpoint}/api/discover/search/objects?${queryParams.toString()}`;
-  console.log(`[WorkflowTask API] Search request:`, fullUrl);
+  const relativeUrl = `/api/discover/search/objects?${queryParams.toString()}`;
+  console.log(`[WorkflowTask API] Search request:`, relativeUrl);
   console.log(`[WorkflowTask API] Params received:`, params);
 
   try {
-    const response = await axios.get(fullUrl, {
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: authToken,
-      },
-      withCredentials: true,
-    });
+    const response = await axiosInstance.get(relativeUrl);
     return response.data;
   } catch (error: any) {
     console.error(`[WorkflowTask API] Search request failed:`, error.response?.status, error.response?.data);
-    handleApiError(error);
+    throw error;
   }
 };
 
@@ -105,16 +91,11 @@ const getWorkflowFacet = async (facetName: string, params: WorkflowSearchParams 
     queryParams.append('query', params.query);
   }
 
-  // NOTE: Facet endpoints do NOT support sort parameter
-  // Removing sort to prevent 422 Unprocessable Content errors
-
   // Add filter params (starting with 'f.')
-  // Handle both single values and arrays
   Object.keys(params).forEach(key => {
     if (key.startsWith('f.')) {
       const value = params[key];
       if (Array.isArray(value)) {
-        // For arrays, append each value separately
         value.forEach(v => {
           queryParams.append(key, v.toString());
         });
@@ -124,45 +105,15 @@ const getWorkflowFacet = async (facetName: string, params: WorkflowSearchParams 
     }
   });
 
-  const fullUrl = `${siteConfig.apiEndpoint}/api/discover/facets/${facetName}?${queryParams.toString()}`;
-  console.log(`[WorkflowTask API] Facet request for ${facetName}:`, fullUrl);
-  console.log(`[WorkflowTask API] Params received:`, params);
-  
+  const relativeUrl = `/api/discover/facets/${facetName}?${queryParams.toString()}`;
+  console.log(`[WorkflowTask API] Facet request for ${facetName}:`, relativeUrl);
+
   try {
-    const response = await axios.get(fullUrl, {
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: authToken,
-      },
-      withCredentials: true,
-    });
+    const response = await axiosInstance.get(relativeUrl);
     return response.data;
   } catch (error: any) {
     console.error(`[WorkflowTask API] Facet request failed:`, error.response?.status, error.response?.data);
-    handleApiError(error);
-  }
-};
-
-/**
- * Handle API errors with status-specific routing
- */
-const handleApiError = (error: any) => {
-  const errorStatus = error.response?.status || 500;
-  
-  if (typeof window !== 'undefined') {
-    if (errorStatus === 400) {
-      window.location.href = `/error-400`;
-    } else if (errorStatus === 401) {
-      window.location.href = `/error-401`;
-    } else if (errorStatus === 403) {
-      window.location.href = `/error-403`;
-    } else if (errorStatus === 422) {
-      window.location.href = `/error-422`;
-    } else if (errorStatus === 500) {
-      window.location.href = `/error-500`;
-    } else {
-      window.location.href = `/error-404`;
-    }
+    return { _embedded: { values: [] } };
   }
 };
 
@@ -177,37 +128,25 @@ const handleApiError = (error: any) => {
  * Body: Text URI-List format pointing to the pool task
  */
 export const claimedtask = async (id: string) => {
-  const url = `${siteConfig.apiEndpoint}/api/workflow/claimedtasks`;
+  const url = `/api/workflow/claimedtasks`;
   const body = `${siteConfig.apiEndpoint}/api/workflow/pooltasks/${id}`;
   
-  // Fetch fresh CSRF token before making the request
-  const csrfToken = await fetchCsrfToken();
-  
-  console.log('[WorkflowTask API] Claiming task:');
-  console.log('  URL:', url);
-  console.log('  Body:', body);
-  console.log('  Fresh CSRF Token:', csrfToken ? csrfToken.substring(0, 10) + '...' : 'MISSING');
-  
+  console.log('[WorkflowTask API] Claiming task ID:', id);
+
   try {
-    const response = await axios.post(
+    const response = await axiosInstance.post(
       url,
       body,
       {
         headers: {
           "Content-Type": "text/uri-list",
-          "X-XSRF-TOKEN": csrfToken || "",
-          Authorization: authToken,
         },
-        withCredentials: true,
       }
     );
     console.log('[WorkflowTask] Task claimed successfully:', response.data);
     return response.data;
   } catch (error: any) {
-    console.error('[WorkflowTask] Error claiming task:');
-    console.error('  Status:', error.response?.status);
-    console.error('  Data:', error.response?.data);
-    console.error('  Message:', error.message);
+    console.error('[WorkflowTask] Error claiming task:', error.response?.status, error.response?.data);
     throw error;
   }
 };
@@ -218,41 +157,24 @@ export const claimedtask = async (id: string) => {
  * Params: submit_approve=true
  */
 export const approveClaimedTask = async (id: number) => {
-  const url = `${siteConfig.apiEndpoint}/api/workflow/claimedtasks/${id}`;
-  const params = new URLSearchParams();
-  params.append('submit_approve', 'true');
+  const url = `/api/workflow/claimedtasks/${id}?submit_approve=true`;
 
-  // Fetch fresh CSRF token before making the request
-  const csrfToken = await fetchCsrfToken();
+  console.log('[WorkflowTask API] Approving task ID:', id);
 
-  console.log('[WorkflowTask API] Approving task:');
-  console.log('  URL:', url);
-  console.log('  Params:', params.toString());
-  console.log('  Fresh CSRF Token:', csrfToken ? csrfToken.substring(0, 10) + '...' : 'MISSING');
-  console.log('  Auth Token present:', !!authToken);
-  
   try {
-    const response = await axios.post(
+    const response = await axiosInstance.post(
       url,
-      params,
+      null,
       {
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          "X-XSRF-TOKEN": csrfToken || "",
-          Authorization: authToken,
         },
-        withCredentials: true,
       }
     );
     console.log('[WorkflowTask] Task approved successfully:', response.data);
     return response.data;
   } catch (error: any) {
-    console.error('[WorkflowTask] Error approving task:');
-    console.error('  Status:', error.response?.status);
-    console.error('  Status Text:', error.response?.statusText);
-    console.error('  Headers:', error.response?.headers);
-    console.error('  Data:', error.response?.data);
-    console.error('  Full Error:', error);
+    console.error('[WorkflowTask] Error approving task:', error.response?.status, error.response?.data);
     throw error;
   }
 };
@@ -263,39 +185,24 @@ export const approveClaimedTask = async (id: number) => {
  * Params: submit_reject=true, reason=<text>
  */
 export const rejectClaimedTask = async (id: number, reason: string) => {
-  const url = `${siteConfig.apiEndpoint}/api/workflow/claimedtasks/${id}`;
-  const params = new URLSearchParams();
-  params.append('submit_reject', 'true');
-  params.append('reason', reason);
+  const url = `/api/workflow/claimedtasks/${id}?submit_reject=true&reason=${encodeURIComponent(reason)}`;
 
-  // Fetch fresh CSRF token before making the request
-  const csrfToken = await fetchCsrfToken();
+  console.log('[WorkflowTask API] Rejecting task ID:', id);
 
-  console.log('[WorkflowTask API] Rejecting task:');
-  console.log('  URL:', url);
-  console.log('  Params:', params.toString());
-  console.log('  Fresh CSRF Token:', csrfToken ? csrfToken.substring(0, 10) + '...' : 'MISSING');
-  
   try {
-    const response = await axios.post(
+    const response = await axiosInstance.post(
       url,
-      params,
+      null,
       {
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          "X-XSRF-TOKEN": csrfToken || "",
-          Authorization: authToken,
         },
-        withCredentials: true,
       }
     );
     console.log('[WorkflowTask] Task rejected successfully:', response.data);
     return response.data;
   } catch (error: any) {
-    console.error('[WorkflowTask] Error rejecting task:');
-    console.error('  Status:', error.response?.status);
-    console.error('  Data:', error.response?.data);
-    console.error('  Message:', error.message);
+    console.error('[WorkflowTask] Error rejecting task:', error.response?.status, error.response?.data);
     throw error;
   }
 };
@@ -305,34 +212,16 @@ export const rejectClaimedTask = async (id: number, reason: string) => {
  * DELETE /api/workflow/claimedtasks/{id}
  */
 export const deleteClaimedTask = async (id: number) => {
-  const url = `${siteConfig.apiEndpoint}/api/workflow/claimedtasks/${id}`;
+  const url = `/api/workflow/claimedtasks/${id}`;
 
-  // Fetch fresh CSRF token before making the request
-  const csrfToken = await fetchCsrfToken();
+  console.log('[WorkflowTask API] Returning task to pool, ID:', id);
 
-  console.log('[WorkflowTask API] Deleting task:');
-  console.log('  URL:', url);
-  console.log('  Fresh CSRF Token:', csrfToken ? csrfToken.substring(0, 10) + '...' : 'MISSING');
-  
   try {
-    const response = await axios.delete(
-      url,
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "X-XSRF-TOKEN": csrfToken || "",
-          Authorization: authToken,
-        },
-        withCredentials: true,
-      }
-    );
-    console.log('[WorkflowTask] Task deleted successfully');
+    const response = await axiosInstance.delete(url);
+    console.log('[WorkflowTask] Task returned to pool successfully');
     return response.data;
   } catch (error: any) {
-    console.error('[WorkflowTask] Error deleting task:');
-    console.error('  Status:', error.response?.status);
-    console.error('  Data:', error.response?.data);
-    console.error('  Message:', error.message);
+    console.error('[WorkflowTask] Error returning task to pool:', error.response?.status, error.response?.data);
     throw error;
   }
 };
